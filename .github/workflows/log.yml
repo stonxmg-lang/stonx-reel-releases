@@ -3,7 +3,7 @@ name: Download times
 # when each download happened (to within about a quarter of an hour). Nothing about the phones is known or kept.
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "4,14,24,34,44,54 * * * *"   # off the round minutes, which GitHub runs late or skips when busy
   workflow_dispatch:
 permissions:
   contents: write
