@@ -1,0 +1,36 @@
+name: Download times
+# GitHub only counts downloads. Every 10 minutes this writes down when the counts went up, so Stonx Reel can show
+# when each download happened (to within about a quarter of an hour). Nothing about the phones is known or kept.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: log
+jobs:
+  log:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/releases?per_page=100" > rel.json
+          # "new": a phone opened Stonx Reel for the first time; "2.31.0": that version's file was downloaded
+          jq '[.[] | . as $r | .assets[] | select(.name == "first.txt" or (.name | endswith(".apk")))
+               | {key: (if .name == "first.txt" then "new" else ($r.name | ltrimstr("Stonx Reel ")) end), value: .download_count}]
+              | from_entries' rel.json > now.json
+          [ -f downloads.json ] || echo '{"counts":null,"events":[]}' > downloads.json
+          jq --slurpfile now now.json --arg t "$(date -u +%FT%TZ)" '
+            .counts as $old | $now[0] as $n
+            | (if $old == null then [] else
+                [$n | to_entries[] | . as $e | range(0; [($e.value - ($old[$e.key] // 0)), 0] | max) | {t: $t, what: $e.key}]
+               end) as $new
+            | {counts: $n, events: ((.events + $new) | .[-3000:])}' downloads.json > out.json
+          if ! cmp -s <(jq -c .counts downloads.json) <(jq -c .counts out.json); then
+            mv out.json downloads.json
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add downloads.json && git commit -qm "Download times" && git push -q
+          fi
